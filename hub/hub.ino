@@ -11,6 +11,8 @@
 // v1.1.1 (2026-11-12): the Renogy battery is found: its module pads its Bluetooth name with spaces, so the exact match
 //   never hit (v1 and v1.1 never heard it); and the request went to the wrong characteristic (each lookup re-read the
 //   services, deleting the one found before).
+// v1.2 (2026-11-29): propane: Mopeka Pro sensors (the "Tank Check" app's) from their Bluetooth advertisements, no key;
+//   picked, named and given a tank size on the setup page; a Propane card on the dashboard.
 //
 // Arduino core "esp32" by Espressif 3.3.12 + NimBLE-Arduino 2.5.1. Board settings in sketch.yaml (as the MaxxFan).
 // Build: arduino-cli compile --libraries libraries --output-dir build/hub hub. Wiring and use: README.md next to this file.
@@ -24,10 +26,11 @@
 #include "util.h"
 #include "victron.h"
 #include "renogy.h"
+#include "mopeka.h"
 #include "pages.h"
 
 // ------------------------------------------------------------------ configuration
-#define FW_VERSION "v1.1.1"
+#define FW_VERSION "v1.2"
 const char* FW_BUILD = FW_VERSION " " __DATE__ " " __TIME__;
 
 void safeStop(const char* why);
@@ -63,7 +66,7 @@ void loadSettings() {
 volatile bool paused = false;         // an update is running: no Bluetooth, no polling
 uint32_t pausedMs = 0;                // a failed update doesn't restart: loop() resumes after 3 min
 
-// ------------------------------------------------------------------ Bluetooth scan (Victron and Renogy advertisements)
+// ------------------------------------------------------------------ Bluetooth scan (Victron, Renogy, Mopeka advertisements)
 class ScanCb : public NimBLEScanCallbacks {
   void onResult(const NimBLEAdvertisedDevice* d) override {
     std::string name = d->haveName() ? d->getName() : std::string();
@@ -71,6 +74,8 @@ class ScanCb : public NimBLEScanCallbacks {
       std::string m = d->getManufacturerData(i);
       if (m.size() >= 4 && (uint8_t)m[0] == 0xE1 && (uint8_t)m[1] == 0x02)
         victron::onAdvert(d->getAddress().toString().c_str(), (const uint8_t*)m.data(), m.size(), name.c_str(), d->getRSSI());
+      else if (m.size() == 12 && (uint8_t)m[0] == 0x59 && (uint8_t)m[1] == 0x00)
+        mopeka::onAdvert(d->getAddress().toString().c_str(), (const uint8_t*)m.data(), m.size(), d->getRSSI());
     }
     if (!name.empty()) renogy::onAdvert(d->getAddress(), name.c_str(), d->getRSSI());
   }
@@ -242,7 +247,7 @@ void apiStatus() {
   String s = "{\"fw\":\"" + String(FW_BUILD) + "\",\"up\":" + String(millis() / 1000) + ",\"units\":\""
            + (cfgMetric ? "metric" : "us") + "\"," + vannet::statusFields()
            + ",\"victron\":" + victron::json() + ",\"renogy\":" + renogy::json()
-           + ",\"water\":" + waterJson() + ",\"maxxfan\":" + maxxfanJson() + "}";
+           + ",\"propane\":" + mopeka::json() + ",\"water\":" + waterJson() + ",\"maxxfan\":" + maxxfanJson() + "}";
   server.send(200, "application/json", s);
 }
 
@@ -303,6 +308,7 @@ void setupPage() {
   p.replace("%MSG%", setupMsg.length() ? "<p class=bad>" + htmlEsc(setupMsg) + "</p>" : String());
   setupMsg = "";
   p.replace("%VICTRON%", victron::setupHtml());
+  p.replace("%MOPEKA%", mopeka::setupHtml());
   p.replace("%RENOGY%", renogy::settingsHtml());
   p.replace("%RSTATUS%", renogy::statusHtml());
   p.replace("%PPL%", String(cfgPpl, 1));
@@ -318,6 +324,13 @@ void apiVictron() {                   // POST mac, name, key (empty = keep), for
   if (!vannet::setupAuth()) return;
   String name = server.arg("name"); name.trim();
   redirectSetup(victron::save(server.arg("mac"), name, server.arg("key"), server.arg("forget") == "1"));
+}
+
+void apiMopeka() {                    // POST mac, name, tank (preset), full (mm, other tank), forget
+  if (!vannet::setupAuth()) return;
+  String name = server.arg("name"); name.trim();
+  redirectSetup(mopeka::save(server.arg("mac"), name, server.arg("tank").toInt(), server.arg("full").toInt(),
+                             server.arg("forget") == "1"));
 }
 
 void apiHub() {                       // POST the Renogy, water and MaxxFan settings
@@ -358,6 +371,7 @@ void serialLoop() {
                   vannet::hotspotOn() ? "on 192.168.4.1" : "off", (unsigned)ESP.getFreeHeap());
     victron::printStatus();
     renogy::printStatus();
+    mopeka::printStatus();
     Serial.printf("  water: %.2f L used, %.2f L/min, %lu pulses since boot, %.1f pulses/L\n", waterUsedL, waterLpm,
                   (unsigned long)flowSeen, cfgPpl);
     Serial.printf("  maxxfan: %s\n", maxxfanJson().c_str());
@@ -377,6 +391,7 @@ void setup() {
   mfLock = xSemaphoreCreateMutex();
   victron::begin();
   renogy::begin();
+  mopeka::begin();
 
   vannet::begin(server, NET);         // Wi-Fi, mDNS (van.local), updates; adds /api/wifi, /api/scan, POST /update
   server.on("/", []() { vannet::pageSeen(); server.send_P(200, "text/html", PAGE); });
@@ -385,6 +400,7 @@ void setup() {
   server.on("/api/maxxfan_history", apiMaxxfanHistory);
   server.on("/api/water", HTTP_POST, apiWater);
   server.on("/api/victron", HTTP_POST, apiVictron);
+  server.on("/api/mopeka", HTTP_POST, apiMopeka);
   server.on("/api/hub", HTTP_POST, apiHub);
   server.on("/api/setup", HTTP_POST, apiSetup);
   server.on("/setup", HTTP_GET, setupPage);

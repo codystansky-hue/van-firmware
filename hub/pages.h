@@ -38,6 +38,7 @@ a{color:inherit}
 <div class="c"><h2>Battery</h2><div id="bat">...</div></div>
 <div class="c"><h2>Solar</h2><div id="sol">...</div></div>
 <div class="c"><h2>Water</h2><div id="wat">...</div></div>
+<div class="c" id="lpc" hidden><h2>Propane</h2><div id="lp">...</div></div>
 <div class="c"><h2>MaxxFan</h2><div id="fan">...</div>
 <div id="mflt" class="flt" hidden><span id="mfltx"></span><button onclick="mf('clear=1')">Clear the fault</button></div>
 <div class="b"><button onclick="mf('lid=open')">Open</button><button onclick="mf('lid=close')">Close</button><button onclick="mf('lid=stop')">Stop</button></div>
@@ -100,6 +101,18 @@ function water(r){let w=r.water;
   :'<div class="big">'+vol(left)+'<small> left &middot; '+n(p,0)+' %</small></div>'+bar(p))
   +'<div class="m">'+vol(w.used)+' used since the tank was filled'+(w.lpm>0.05?' &middot; running '+(U=='us'?n(w.lpm/3.785,1)+' gal':n(w.lpm,1)+' L')+'/min':'')+'</div>'
   +'<div class="b"><button onclick="filled()">Tank filled</button></div>'}
+function propane(r){let ps=r.propane||[],sv=ps.filter(d=>d.saved),other=ps.length-sv.length,h='';
+ $('lpc').hidden=!ps.length;
+ sv.forEach((d,i)=>{let f=fresh(d.age);
+  h+=(i?'<div class="r"></div>':'')+(sv.length>1?'<div class="m"><b>'+esc(d.name)+'</b></div>':'')
+  +'<div class="big">'+(d.pct==null?'--':n(d.pct,0)+'<small> %'+(d.lb!=null?' &middot; ~'+n(d.lb,0)+' lb left':'')+'</small>')+'</div>'
+  +(d.pct==null?'':bar(d.pct))
+  +'<div class="m">'+esc(d.tank)+(d.bat_pct!=null?' &middot; sensor battery '+d.bat_pct+' %':'')+(d.temp_c!=null?' &middot; '+tmp(d.temp_c):'')+old(d.age)+'</div>'
+  +(d.seen==null?'<div class="m warn">not heard since the hub started</div>':d.quality<2&&f?'<div class="m warn">weak echo: the sensor may be off-center or not flat under the tank</div>':'')
+  +(d.bat_pct!=null&&d.bat_pct<20?'<div class="m warn">sensor battery low: CR2032</div>':'')});
+ if(!sv.length)h='<div class="m">'+ps.length+' propane sensor'+(ps.length>1?'s':'')+' heard: pick yours on <a href="/setup">setup</a></div>';
+ else if(other)h+='<div class="m">'+other+' more heard nearby: <a href="/setup">setup</a></div>';
+ $('lp').innerHTML=h}
 const ZN={off:'at its click',vent:'at vent',fan:'up'};
 const WHY=[[/NO_MTR/,'a motor wire is loose'],[/IPD_/,'it could not find the rotor at start-up'],[/MTR_LCK|ABN_SPEED|ABN_BEMF/,'it lost track of the rotor'],
  [/LOCK_ILIMIT/,'too much current'],[/UNDER_VOLTAGE/,'the 12 V dropped under 8 V'],[/OVER_VOLTAGE|OVP/,'the supply went over 18 V'],[/OTW|OTS/,'the motor chip is hot']];
@@ -182,7 +195,7 @@ async function scan(){wm.textContent='scanning ...';for(let i=0;i<15;i++){let r=
  await new Promise(z=>setTimeout(z,1000))}wm.textContent='scan failed, type the name'}
 let busy=false;
 async function u(){if(busy)return;busy=true;try{let r=await (await fetch('/api/status')).json();U=r.units;
- for(let f of [battery,solar,water,fan])try{f(r)}catch(e){console.log(e)}
+ for(let f of [battery,solar,water,propane,fan])try{f(r)}catch(e){console.log(e)}
  let w=!r.wifi_ssid?'no router saved':r.wifi_up?'on '+r.wifi_ssid+' ('+r.wifi_ip+', '+r.wifi_rssi+' dBm)':'trying '+r.wifi_ssid+' ...';
  w+=r.ap?' | hotspot on':' | hotspot off';
  if(r.wifi_up&&r.ap&&r.ap_clients)w+=' -- switch your phone to '+r.wifi_ssid+' and open http://van.local';
@@ -214,6 +227,11 @@ small,.m{color:var(--mut)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color
 the encryption key (use the copy button: 32 characters) and paste it on the same device below; give it a name too.
 VictronConnect connected to a device stops its readings until it disconnects.</small>
 %VICTRON%
+<h2>Propane (Mopeka)</h2>
+<small>Mopeka Pro sensors (the Tank Check app) send their readings openly: no key. If several are listed, press the sync
+button on yours and reload this page: it says <b>sync button pressed</b>. Name it, pick the tank, <b>Save</b>. A neighbour's
+sensors drop off the list after 5 min.</small>
+%MOPEKA%
 <form method="POST" action="/api/hub">
 <h2>Renogy battery</h2>
 %RENOGY%

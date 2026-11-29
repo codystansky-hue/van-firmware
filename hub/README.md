@@ -12,6 +12,7 @@ passwords come from `../libraries/vannet`, the same code the MaxxFan runs.
 | Solar: 200W Aft (SmartSolar MPPT 100/30), 320W Fwd (SmartSolar MPPT 75/15) | Victron **Instant Readout**: encrypted Bluetooth advertisements, no connection, no wiring | each device's key, pasted on the setup page |
 | Battery: Jimbo (SmartShunt 500A/50mV) | Instant Readout, as above: state of charge, V, A, time left | its key |
 | Battery: Renogy RBT200LFP12-BT (Bluetooth name **BT-TH-66FE625A**) | Bluetooth connection every 30 s, reads the BMS (Modbus): V, A, Ah left, cells, temperatures | nothing (name is the default) |
+| Propane | **Mopeka Pro** sensor under the tank (the Tank Check app's): open Bluetooth advertisements, no connection (v1.2) | pick it and the tank size on the setup page |
 | Water | flow meter pulses on **G10** | the wiring below |
 | MaxxFan | its HTTP API (`../maxxfan/README.md`, section 8) | both on the van router |
 
@@ -75,6 +76,8 @@ reads again when the app lets go. If the battery never answers, try Modbus addre
   state (bulk / absorption / float) and any error.
 * **Water**: gallons left and %, used since the tank was filled, flow while it runs. **Tank filled** starts the count
   from full again (section 5).
+* **Propane** (v1.2): % full, about how many lb are left (the preset tanks), the sensor's battery and temperature; a
+  weak-echo warning when the sensor isn't flat and centered under the tank. Shown once a sensor is heard.
 * **MaxxFan**: lid and fan as on its own page; open / close / stop, the 10-step speed slider and exhaust / intake (when
   its fan mode isn't Knob only). Hub commands count as phone commands: the knob still takes over when turned. With
   MaxxFan v4.1 on the FOC board (v1.1): the motor's rpm, current, watts and supply voltage, where the knob is (at its
@@ -83,7 +86,7 @@ reads again when the app lets go. If the battery never answers, try Modbus addre
   the fan's history every 30 s and the page adds the 3 s readings itself. Older MaxxFan firmware shows as before.
 * Readings over 2 min old are marked as old, e.g. `(5 min old)`.
 
-Setup page: Victron keys and names, Renogy name / address / interval, flow meter pulses per litre, tank size, units
+Setup page: Victron keys and names, Mopeka sensors (name, tank: 20 / 30 / 40 lb, 6 / 11 / 14 kg or a height in mm), Renogy name / address / interval, flow meter pulses per litre, tank size, units
 (US or metric), the MaxxFan's address, firmware update, passwords.
 
 ## 4. Updates, API, serial
