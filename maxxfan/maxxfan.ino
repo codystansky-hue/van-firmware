@@ -18,6 +18,8 @@
 //   details and Wi-Fi under Settings; plain-language motor faults. FOC board: a Motor card graphs speed, current and
 //   supply voltage (the last 2 or 10 min; GET /api/history = the last 10 min, one sample every 2 s, in RAM). Fixes: a fan request while the lid was closing never
 //   reopened it; reversing the lid mid-move timed the new move from the old start position.
+// v4.1.1 (2026-11-29): two Wi-Fi networks (vannet 1.1): network 1 the van router, network 2 e.g. home; it joins whichever
+//   it finds. The router saved before is network 1.
 //
 // Arduino core "esp32" by Espressif 3.x (3.3.12). Board settings are in sketch.yaml: ESP32C3 Dev Module, USB CDC On Boot
 // Enabled, Partition Scheme "Minimal SPIFFS (1.9MB APP with OTA)". Build with --libraries libraries (the repo's folder,
@@ -32,7 +34,7 @@
 #include <FocMotor.h>
 
 // ------------------------------------------------------------------ configuration
-#define FW_VERSION "v4.1"
+#define FW_VERSION "v4.1.1"
 const char* FW_BUILD = FW_VERSION " " __DATE__ " " __TIME__;
 
 void safeStop(const char* why);
@@ -622,12 +624,13 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0;font-size:1
 <section class="card" id="smot"><h2>Motor</h2><dl id="mkv"></dl>
 <div class="sub">The knob fallback (the knob runs the fan with the ESP dead) is saved into the motor chip from <a href="/setup">setup</a>.</div></section>
 <section class="card"><h2>Wi-Fi</h2><div id="wnet" class="sub">...</div>
-<div class="sub">Save the van router (Starlink) and your phone can stay on it: bookmark <b>http://maxxfan.local</b>. The MaxxFan hotspot then turns off, and comes back by itself when the router is off for 20 s.</div>
+<div class="sub">Save the van router (Starlink) as network 1 and your phone can stay on it: bookmark <b>http://maxxfan.local</b>. Network 2 is for another one, e.g. home: the fan joins whichever it finds. The MaxxFan hotspot turns off on a network, and comes back by itself when neither is there for 20 s.</div>
+<select id="slot" onchange="pick()"><option value="0">network 1</option><option value="1">network 2</option></select>
 <select id="nets" onchange="$('ss').value=this.value" hidden></select>
 <input id="ss" type="text" placeholder="network name" autocapitalize="off" autocorrect="off" spellcheck="false">
 <input id="pw" type="password" placeholder="password" autocapitalize="off" autocorrect="off">
 <div class="row"><button class="sm" onclick="scan()">Scan</button><button class="sm pri" onclick="join()">Save and join</button></div>
-<button class="sm" onclick="forget()">Forget the router (hotspot only)</button><div id="wm" class="sub"></div>
+<button class="sm" onclick="forget()">Forget this network</button><div id="wm" class="sub"></div>
 </section>
 <div class="foot"><a href="/setup">Setup: passwords, firmware update, fan wiring, knob fallback</a></div>
 </div>
@@ -719,17 +722,20 @@ function show(r){R=r;
  $('sfan').hidden=r.fan_mode==0;$('sfoc').hidden=!f;$('smot').hidden=!f;
  $('knobtx').textContent=r.knob_zone?'Knob: '+ZONE[r.knob_zone]+' ('+r.knob_mv+' mV). Turned to its click for 3 s, it closes the lid. Just past the click is vent: lid open, fan off. Beyond that, fan speed.':'';
  if(f)$('mkv').innerHTML='<dt>state</dt><dd>'+f.state+'</dd><dt>speed</dt><dd>'+Math.round(f.rpm)+' rpm (FG '+Math.round(r.m_hz*60)+')</dd><dt>asked for</dt><dd>'+f.sent_rpm+' rpm</dd><dt>supply</dt><dd>'+f.vm+' V, '+f.bus_a+' A</dd><dt>phase peak</dt><dd>'+f.phase_a+' A</dd><dt>faults</dt><dd>'+(f.fault||'none')+'</dd><dt>knob fallback</dt><dd>'+(f.eeprom=='board'?'saved in the motor chip':f.eeprom=='other'?'not saved yet':'unknown')+'</dd>';
- let w=!r.wifi_ssid?'No router saved.':r.wifi_up?'On '+r.wifi_ssid+' ('+r.wifi_ip+', '+r.wifi_rssi+' dBm).':'Trying '+r.wifi_ssid+' ...';
+ let w=!r.wifi_ssid?'No network saved.':r.wifi_up?'On '+r.wifi_ssid+' ('+r.wifi_ip+', '+r.wifi_rssi+' dBm).':'Trying '+r.wifi_ssid+' ...';
  w+=r.ap?' Hotspot on.':' Hotspot off.';if(r.wifi_up&&r.ap&&r.ap_clients)w+=' Switch your phone to '+r.wifi_ssid+' and open http://maxxfan.local';
- $('wnet').textContent=w;
+ $('wnet').textContent=w;slots(r);
  $('gcard').hidden=!f||!$('vset').hidden;
  if(f){let now=Date.now();H.push({t:now,rpm:f.up?Math.abs(f.rpm):null,set:f.up?f.sent_rpm:null,vm:f.up?f.vm:null,bus:f.up?f.bus_a:null});
   while(H.length&&H[0].t<now-600000)H.shift();draw();table()}
- if(first){first=false;$('tr').value=r.travel;$('ov').value=r.over;$('inv').checked=r.invert;$('ss').value=r.wifi_ssid;
+ if(first){first=false;$('tr').value=r.travel;$('ov').value=r.over;$('inv').checked=r.invert;$('slot').value=NETS[1]&&r.wifi_ssid==NETS[1]?1:0;pick();
   if(f){$('toprpm').value=r.top_rpm;$('swp').checked=r.fan_swap}}}
 async function wifi(p){let r=await fetch('/api/wifi',{method:'POST',body:new URLSearchParams(p)});$('wm').textContent=r.ok?'':await r.text();g('/api/status')}
-function join(){if($('ss').value)wifi({ssid:$('ss').value,pass:$('pw').value})}
-function forget(){if(Date.now()<armForget){armForget=0;wifi({forget:1})}else{armForget=Date.now()+4000;$('wm').textContent='Tap again to forget the router. The fan will only be on its own MaxxFan hotspot.'}}
+let NETS=['',''];
+function pick(){$('ss').value=NETS[$('slot').value];$('pw').value=''}
+function slots(r){NETS=r.wifi_nets||[r.wifi_ssid||'',''];['van router','e.g. home'].forEach((t,i)=>{$('slot').options[i].textContent='Network '+(i+1)+' ('+t+'): '+(NETS[i]||'not saved')})}
+function join(){if($('ss').value)wifi({slot:$('slot').value,ssid:$('ss').value,pass:$('pw').value})}
+function forget(){let k=+$('slot').value;if(!NETS[k])return;if(Date.now()<armForget){armForget=0;wifi({slot:k,forget:1})}else{armForget=Date.now()+4000;$('wm').textContent='Tap again to forget '+NETS[k]+'.'+(NETS[1-k]?'':' The fan will only be on its own MaxxFan hotspot.')}}
 async function scan(){$('wm').textContent='Scanning ...';for(let i=0;i<15;i++){try{let r=await (await fetch('/api/scan')).json();
  if(r.nets){let s=$('nets');s.innerHTML='<option value="">pick a network ('+r.nets.length+' found)</option>';
   r.nets.forEach(x=>{let o=document.createElement('option');o.value=o.textContent=x;s.appendChild(o)});s.hidden=false;$('wm').textContent='';return}}catch(e){}

@@ -19,7 +19,12 @@ static const uint32_t TRIAL_MS = 10UL * 60 * 1000;    // new firmware must answe
 static Config C;
 static WebServer* srv = nullptr;
 static Preferences prefs;
-static String staSsid, staPass;       // van router, set on the page ("" = hotspot only)
+// Two networks, set on the page: 0 = the van router (Starlink), 1 = a second one (home); "" = not saved. Joins whichever
+// it finds: each retry tries the other saved network. Both empty = hotspot only.
+static String staSsid[2], staPass[2];
+static int cur = 0;                   // the network joined, or being tried
+static const char* SSID_KEY[2] = {"ssid", "ssid2"};
+static const char* PASS_KEY[2] = {"wpass", "wpass2"};
 static String apPass, otaPass;        // set on the setup page
 
 String jsonEsc(const String& s) {
@@ -30,7 +35,7 @@ String jsonEsc(const String& s) {
 
 static void sendJson(const String& s) { srv->send(200, "application/json", s); }
 
-// ------------------------------------------------------------------ Wi-Fi: van router first, own hotspot as fallback
+// ------------------------------------------------------------------ Wi-Fi: a saved network first, own hotspot as fallback
 // Retries are done here, not by the Wi-Fi driver, and wait while a phone is on the hotspot: a join attempt scans every
 // channel and would make the hotspot drop out under it.
 static bool apOn = false, staUp = false;
@@ -49,18 +54,20 @@ static void apStop() {
   apOn = false;
   Serial.println("hotspot off (router is up)");
 }
-static void staJoin() {
+static bool anySaved() { return staSsid[0].length() || staSsid[1].length(); }
+static void staJoin(bool other) {     // other = try the other saved network this time (a retry)
+  if ((other || !staSsid[cur].length()) && staSsid[1 - cur].length()) cur = 1 - cur;
   staTryMs = millis();
-  WiFi.begin(staSsid.c_str(), staPass.c_str());
+  WiFi.begin(staSsid[cur].c_str(), staPass[cur].c_str());
 }
 
 static void wifiLoop() {
   uint32_t now = millis();
-  if (!staSsid.length()) { apStart(); return; }          // no router saved: hotspot only
+  if (!anySaved()) { apStart(); return; }               // no network saved: hotspot only
   bool up = WiFi.status() == WL_CONNECTED;
   if (up != staUp) {
     staUp = up;
-    if (up) Serial.printf("joined \"%s\": http://%s.local = http://%s\n", staSsid.c_str(), C.hostname,
+    if (up) Serial.printf("joined \"%s\": http://%s.local = http://%s\n", staSsid[cur].c_str(), C.hostname,
                           WiFi.localIP().toString().c_str());
     else { staDownMs = now; Serial.println("router link down"); }
   }
@@ -68,29 +75,32 @@ static void wifiLoop() {
   if (phoneOnAp) apBusyMs = now;
   if (up) { if (apOn && now - apBusyMs > AP_IDLE_OFF_MS) apStop(); return; }
   if (!apOn && now - staDownMs > AP_FALLBACK_MS) apStart();
-  if (!phoneOnAp && now - staTryMs > (apOn ? 60000UL : 10000UL)) staJoin();
+  if (!phoneOnAp && now - staTryMs > (apOn ? 60000UL : 10000UL)) staJoin(true);
 }
 
-static void wifiChanged() {           // router saved or forgotten on the page
+static void wifiChanged(int slot) {   // network slot saved or forgotten on the page
+  if (staSsid[slot].length()) cur = slot;                // just saved: join it now
+  else if (slot != cur && staUp) return;                 // forgot the other one: stay on this one
   staUp = false; staDownMs = millis();
-  if (staSsid.length()) staJoin();    // a hotspot that is on stays on, so the page can show the result
+  if (anySaved()) staJoin(false);     // a hotspot that is on stays on, so the page can show the result
   else { WiFi.disconnect(); apStart(); }
 }
 
 bool routerUp() { return staUp; }
 bool hotspotOn() { return apOn; }
-const String& routerSsid() { return staSsid; }
+const String& routerSsid() { return staSsid[cur]; }
 
 String statusFields() {
   char buf[160];
   snprintf(buf, sizeof(buf), "\"wifi_up\":%s,\"wifi_ip\":\"%s\",\"wifi_rssi\":%d,\"ap\":%s,\"ap_clients\":%d,\"wifi_ssid\":\"",
            staUp ? "true" : "false", staUp ? WiFi.localIP().toString().c_str() : "", staUp ? WiFi.RSSI() : 0,
            apOn ? "true" : "false", apOn ? WiFi.softAPgetStationNum() : 0);
-  return String(buf) + jsonEsc(staSsid) + "\"";
+  return String(buf) + jsonEsc(staSsid[cur]) + "\",\"wifi_nets\":[\"" + jsonEsc(staSsid[0]) + "\",\"" + jsonEsc(staSsid[1]) + "\"]";
 }
 
-static void apiWifi() {               // POST ssid + pass = save and join, forget = hotspot only
-  if (srv->hasArg("forget")) { staSsid = ""; staPass = ""; }
+static void apiWifi() {               // POST [slot=0|1] ssid + pass = save and join, forget = forget that slot
+  int slot = srv->arg("slot") == "1" ? 1 : 0;
+  if (srv->hasArg("forget")) { staSsid[slot] = ""; staPass[slot] = ""; }
   else {
     String ss = srv->arg("ssid"), pw = srv->arg("pass");
     ss.trim();                        // the iPhone keyboard likes to add a trailing space
@@ -98,12 +108,12 @@ static void apiWifi() {               // POST ssid + pass = save and join, forge
       srv->send(400, "text/plain", "network name 1-32 characters, password 8-63 (empty only for an open network)");
       return;
     }
-    staSsid = ss; staPass = pw;
+    staSsid[slot] = ss; staPass[slot] = pw;
   }
-  prefs.putString("ssid", staSsid);
-  prefs.putString("wpass", staPass);
-  Serial.printf("router: %s\n", staSsid.length() ? staSsid.c_str() : "(forgotten)");
-  wifiChanged();
+  prefs.putString(SSID_KEY[slot], staSsid[slot]);
+  prefs.putString(PASS_KEY[slot], staPass[slot]);
+  Serial.printf("network %d: %s\n", slot + 1, staSsid[slot].length() ? staSsid[slot].c_str() : "(forgotten)");
+  wifiChanged(slot);
   sendJson("{" + statusFields() + "}");
 }
 
@@ -200,8 +210,10 @@ static void webUpdateDone() {
 void begin(WebServer& server, const Config& cfg) {
   C = cfg; srv = &server;
   prefs.begin(C.prefsNs, false);
-  staSsid = prefs.getString("ssid", "");
-  staPass = prefs.getString("wpass", "");
+  for (int i = 0; i < 2; i++) {       // network 1 keeps the keys of the one-network versions
+    staSsid[i] = prefs.getString(SSID_KEY[i], "");
+    staPass[i] = prefs.getString(PASS_KEY[i], "");
+  }
   apPass  = prefs.getString("appass", C.defaultApPass);
   otaPass = prefs.getString("otapass", C.defaultOtaPass);
 
@@ -213,7 +225,7 @@ void begin(WebServer& server, const Config& cfg) {
   WiFi.setHostname(C.hostname);
   WiFi.setAutoReconnect(false);       // wifiLoop() does the retries
   staDownMs = millis();
-  if (staSsid.length()) { WiFi.mode(WIFI_STA); WiFi.setTxPower(WIFI_POWER_8_5dBm); staJoin(); }
+  if (anySaved()) { WiFi.mode(WIFI_STA); WiFi.setTxPower(WIFI_POWER_8_5dBm); staJoin(false); }
   else apStart();
 
   ArduinoOTA.setHostname(C.hostname);

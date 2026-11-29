@@ -52,7 +52,9 @@ void begin() {
 }
 
 void onAdvert(const NimBLEAddress& addr, const char* name, int rssi) {
-  if (!cfgName.length() || strcasecmp(name, cfgName.c_str())) return;
+  size_t n = strlen(name);                    // the BT-TH module pads its name with spaces: "BT-TH-66FE625A    "
+  while (n && name[n - 1] == ' ') n--;
+  if (!cfgName.length() || n != cfgName.length() || strncasecmp(name, cfgName.c_str(), n)) return;
   portENTER_CRITICAL(&mux);
   st.found = true; st.addr = addr; st.rssi = rssi; st.seenMs = millis();
   portEXIT_CRITICAL(&mux);
@@ -104,8 +106,10 @@ static String readRegs(NimBLERemoteCharacteristic* w, uint16_t reg, uint16_t wor
   return "no answer from register " + String(reg) + " (wrong Modbus address?)";
 }
 
+// Looks in the services already read (poll() reads them once per connection): getServices(true) here would delete the
+// characteristic found by the call before.
 static NimBLERemoteCharacteristic* findChar(NimBLEClient* cl, uint16_t uuid) {
-  for (auto* s : cl->getServices(true)) {
+  for (auto* s : cl->getServices(false)) {
     auto* ch = s->getCharacteristic(NimBLEUUID(uuid));
     if (ch) return ch;
   }
@@ -133,6 +137,7 @@ void poll() {
   bool gotCells = false, gotTemps = false, gotModel = false;
   if (!cl->connect(s.addr)) err = "couldn't connect (is the DC Home app connected to it?)";
   else {
+    cl->getServices(true);
     NimBLERemoteCharacteristic* w = findChar(cl, 0xFFD1);
     NimBLERemoteCharacteristic* n = findChar(cl, 0xFFF1);
     if (!w || !n) err = "no FFD1 / FFF1: not a Renogy Bluetooth module?";
