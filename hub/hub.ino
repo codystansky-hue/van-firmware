@@ -8,6 +8,9 @@
 //   the knob is (click / vent / up), and a graph of the last 2 or 10 min. The hub fetches the fan's /api/history every
 //   30 s (GET /api/maxxfan_history serves that copy); /api/maxxfan also passes on rpm= and clear=1. Older MaxxFan
 //   firmware and the aqx fan modes show as before.
+// v1.1.1 (2026-11-12): the Renogy battery is found: its module pads its Bluetooth name with spaces, so the exact match
+//   never hit (v1 and v1.1 never heard it); and the request went to the wrong characteristic (each lookup re-read the
+//   services, deleting the one found before).
 //
 // Arduino core "esp32" by Espressif 3.3.12 + NimBLE-Arduino 2.5.1. Board settings in sketch.yaml (as the MaxxFan).
 // Build: arduino-cli compile --libraries libraries --output-dir build/hub hub. Wiring and use: README.md next to this file.
@@ -24,7 +27,7 @@
 #include "pages.h"
 
 // ------------------------------------------------------------------ configuration
-#define FW_VERSION "v1.1"
+#define FW_VERSION "v1.1.1"
 const char* FW_BUILD = FW_VERSION " " __DATE__ " " __TIME__;
 
 void safeStop(const char* why);
