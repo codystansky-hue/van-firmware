@@ -49,6 +49,8 @@ arduino-cli upload -p COM5 hub
 
 1. With no router saved the hub runs its own hotspot **VanHub** (password `vanhub123`): join it, open
    **http://192.168.4.1**, then **Wi-Fi** at the bottom: scan, pick the Starlink network, password, **save + join**.
+   **Network 2** (v1.2.1) takes a second one, e.g. home: pick it in the list first. The hub joins whichever is there
+   (each retry tries the other), so developing at home needs no Starlink.
 2. Back on Starlink: **http://van.local**, **Share > Add to Home Screen**. iPhone Wi-Fi settings: VanHub > Auto-Join off.
 3. **http://van.local/setup** (user `van`, password `vanhub-ota`): set your own **passwords** at the bottom.
 
@@ -101,7 +103,7 @@ the new firmware is kept once the dashboard loads, otherwise it rolls back after
 | `GET /api/maxxfan?lid=open\|close\|stop` / `?speed=0..100&dir=fwd\|rev` / `?rpm=200..1500&dir=fwd\|rev` / `?clear=1` | passed on to the MaxxFan (`rpm` and `clear` need v4.1 on the FOC board) |
 | `GET /api/maxxfan_history` | the MaxxFan's motor history as the hub last fetched it (every 30 s), `age` brought up to date; 404 until there is one |
 | `POST /api/water` `filled=1` | tank full: used = 0 |
-| `POST /api/wifi`, `GET /api/scan` | van router (as the MaxxFan) |
+| `POST /api/wifi` (`slot=0\|1`), `GET /api/scan` | network 1 / 2 (as the MaxxFan) |
 | `GET /setup`, `POST /api/victron`, `/api/hub`, `/api/setup`, `/update` | setup (login) |
 
 USB serial 115200: `?` prints Wi-Fi, every Victron device with its readings, the Renogy reads, water, MaxxFan.

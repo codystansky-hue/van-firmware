@@ -137,6 +137,7 @@ needs calibrating again. `arduino-cli upload` (above) and updates over Wi-Fi (se
    it) and open **http://192.168.4.1**.
 3. **Wi-Fi** box: **scan**, pick the Starlink network (or type it), its password, **save + join**. The line changes to
    `on <network> (192.168.1.x, -50 dBm)`.
+   **Network 2** (v4.1.1) takes a second one, e.g. home: pick it in the list first. The fan joins whichever is there.
 4. Back on Starlink, open **http://maxxfan.local**, then **Share > Add to Home Screen**. The hotspot turns off a minute
    after the phone leaves it.
 5. iPhone **Settings > Wi-Fi > (i) next to MaxxFan > Auto-Join off**, so the phone doesn't sit on the hotspot after
@@ -205,7 +206,7 @@ private networks (the ESP connects back to the PC). If `maxxfan.local` doesn't r
 | `GET /api/history` | FOC board: the last 10 min of motor readings, one every 2 s, oldest first: `dt` (s), `age` (s since the newest), `rpm`, `set` (rpm asked for), `vm` (V x 10), `bus` (mA); `null` where the chip wasn't answering. Kept in RAM only |
 | `GET /api/foc?cmd=clear` | FOC board: clear the motor chip's faults |
 | `POST /api/foc_save` | FOC board: write the knob fallback into the motor chip's EEPROM (basic auth; fan stopped) |
-| `POST /api/wifi` `ssid`, `pass` / `forget=1` | van router |
+| `POST /api/wifi` `ssid`, `pass` / `forget=1`, `slot=0\|1` (v4.1.1) | network 1 (van router) / network 2 (e.g. home); no slot = 1 |
 | `GET /api/scan` | `{"busy":true}` until `{"nets":[...]}` |
 | `GET /setup`, `POST /api/setup` `fanmode`, `ap_pass`, `ota_pass` | setup (basic auth), restarts |
 | `POST /update` multipart `.bin` | firmware (basic auth) |

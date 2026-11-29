@@ -13,6 +13,8 @@
 //   services, deleting the one found before).
 // v1.2 (2026-11-29): propane: Mopeka Pro sensors (the "Tank Check" app's) from their Bluetooth advertisements, no key;
 //   picked, named and given a tank size on the setup page; a Propane card on the dashboard.
+// v1.2.1 (2026-11-29): two Wi-Fi networks (vannet 1.1): network 1 the van router, network 2 e.g. home; it joins
+//   whichever it finds. The router saved before is network 1.
 //
 // Arduino core "esp32" by Espressif 3.3.12 + NimBLE-Arduino 2.5.1. Board settings in sketch.yaml (as the MaxxFan).
 // Build: arduino-cli compile --libraries libraries --output-dir build/hub hub. Wiring and use: README.md next to this file.
@@ -30,7 +32,7 @@
 #include "pages.h"
 
 // ------------------------------------------------------------------ configuration
-#define FW_VERSION "v1.2"
+#define FW_VERSION "v1.2.1"
 const char* FW_BUILD = FW_VERSION " " __DATE__ " " __TIME__;
 
 void safeStop(const char* why);
